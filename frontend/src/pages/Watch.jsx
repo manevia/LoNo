@@ -10,6 +10,7 @@ import ContentCard from "@/components/ContentCard";
 import FilmDetails from "@/components/FilmDetails";
 import SeriesEpisodes from "@/components/SeriesEpisodes";
 import AudioDetails from "@/components/AudioDetails";
+import CommunityDiscussion from "@/components/CommunityDiscussion";
 import {embedCode,copyDistribution} from "@/components/DistributionTools";
 import MediaPlayer from "@/components/MediaPlayer";
 import TvVodPlayer from "@/components/tv/TvVodPlayer";
@@ -208,6 +209,7 @@ export default function Watch() {
           {item.kind==="movie"&&<FilmDetails key={item.id} item={item}/>}
           {item.series?.key&&<SeriesEpisodes key={item.id} item={item} autoNext={autoNext} setAutoNext={setAutoNext}/>}
           {audioOnDemand&&<AudioDetails key={item.id} item={item} queue={queueIndex>=0?queue:[]} autoNext={autoNext} setAutoNext={setAutoNext} goNext={goNext} goPrev={goPrev} nextItem={nextItem} previousItem={previousItem}/>}
+          {!isLive&&<CommunityDiscussion key={`community-${item.id}`} item={item}/>}
 
           {item.course_id && (
             <Link to={`/learn/${item.course_id}`} data-testid="course-link"
@@ -229,7 +231,7 @@ export default function Watch() {
               {item.channel.owner_id !== user?.id && (
                 <button onClick={toggleSub} data-testid="subscribe-btn"
                   className={`ml-auto text-xs rounded-full px-3 py-1.5 font-medium ${viewer.subscribed ? "bg-white/10 text-gray-300" : "bg-[#FF3B30]"}`}>
-                  {viewer.subscribed ? "Subscribed" : "Subscribe"}
+                  {viewer.subscribed ? "Following" : "Follow creator"}
                 </button>
               )}
             </Link>

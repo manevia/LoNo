@@ -74,6 +74,13 @@ async def highlights(lite:bool=False,user=Depends(get_user_optional)):
     popular=await db.content.find(PUBLIC,CARD).sort([("views",-1),("id",1)]).limit(n).to_list(n)
     if popular:rails.append({"key":"popular","title":"Most viewed","items":[card(r) for r in popular]})
     if user:
+        followed=user.get("subscribed_channels",[])[:200]
+        if followed:
+            channels=await db.channels.find({"id":{"$in":followed}},{"id":1,"owner_id":1}).to_list(200)
+            owners=await db.users.find({"id":{"$in":[c["owner_id"] for c in channels]},"suspended":{"$ne":True}},{"id":1}).to_list(200)
+            allowed={u["id"] for u in owners}
+            rows=await db.content.find({**PUBLIC,"channel_id":{"$in":[c["id"] for c in channels if c["owner_id"] in allowed]}},CARD).sort([("created_at",-1),("id",1)]).limit(n).to_list(n)
+            if rows:rails.insert(0,{"key":"following","title":"New from creators you follow","items":[card(r) for r in rows]})
         history=list(dict.fromkeys(h.get("content_id") for h in user.get("watch_history",[]) if h.get("content_id")))[:30]
         watched=await db.content.find({**PUBLIC,"id":{"$in":history}},{"kind":1,"category":1}).to_list(30)
         categories=list({r["category"] for r in watched if r.get("category")});kinds=list({r["kind"] for r in watched if r.get("kind")})

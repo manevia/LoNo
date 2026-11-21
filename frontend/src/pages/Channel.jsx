@@ -52,7 +52,7 @@ export default function Channel() {
           {ch.owner_id !== user?.id && (
             <button data-testid="subscribe-btn" onClick={subscribe} aria-pressed={!!ch.subscribed}
               className={`ml-auto mb-4 rounded-full px-6 py-2.5 font-medium ${ch.subscribed ? "bg-white/10 text-gray-200" : "bg-[#FF3B30] hover:bg-[#FF5C53]"}`}>
-              {ch.subscribed ? "Subscribed" : "Subscribe"}
+              {ch.subscribed ? "Following" : "Follow creator"}
             </button>
           )}
         </div>

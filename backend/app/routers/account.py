@@ -74,6 +74,9 @@ async def _collect(user_id: str) -> dict:
         "about": "Everything LoNo stores about your account. $LONO is a simulated in-app token with no cash value.",
         "account": u,
         "audio_playlists": await db.audio_playlists.find({"user_id":user_id},no_id).to_list(100),
+        "community_comments": await db.community_comments.find({"user_id":user_id},no_id).to_list(10000),
+        "community_reactions": await db.community_reactions.find({"user_id":user_id},no_id).to_list(10000),
+        "community_reports": await db.community_reports.find({"user_id":user_id},no_id).to_list(10000),
         "transactions": await db.transactions.find({"user_id": user_id}, no_id).sort("at", 1).to_list(100000),
         "stakes": await db.stakes.find({"user_id": user_id}, no_id).to_list(1000),
         "watch_sessions": await db.watch_sessions.find({"user_id": user_id}, no_id).to_list(100000),
@@ -123,6 +126,9 @@ async def delete_account(body: DeleteIn, user=Depends(get_user)):
         await db.channels.delete_one({"id": channel["id"]})
     await db.channel_members.delete_many({"user_id":uid_})
     await db.audio_playlists.delete_many({"user_id":uid_})
+    await db.community_comments.delete_many({"user_id":uid_})
+    await db.community_reactions.delete_many({"user_id":uid_})
+    await db.community_reports.delete_many({"user_id":uid_})
     await db.channel_work.delete_many({"author_id":uid_})
     authored=await db.editorial_drafts.find({"author_id":uid_},{"id":1}).to_list(1000)
     if authored:
