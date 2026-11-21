@@ -7,6 +7,7 @@ import PlayerControls from "@/components/tv/PlayerControls";
 import { tvKey, isTyping } from "@/lib/tvKeys";
 import { useBack } from "@/lib/backStack";
 import { toggleFavorite, useFavorites } from "@/lib/favorites";
+import LiveChat from "@/components/LiveChat";
 
 const HIDE_AFTER_MS = 5000;
 const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -35,6 +36,7 @@ export default function LivePlayer() {
   const [stopped, setStopped] = useState(false);
   const [error, setError] = useState(null);
   const [picker, setPicker] = useState(false);
+  const [chatOpen,setChatOpen]=useState(false);
   const [visible, setVisible] = useState(true);
   const [banner, setBanner] = useState(true);
   const media = useRef(null);
@@ -76,7 +78,7 @@ export default function LivePlayer() {
   // ----- tuning -----
   const tuneTo = useCallback((nextId) => {
     if (!nextId) return;
-    setError(null); setStopped(false); setPicker(false);
+    setError(null); setStopped(false); setPicker(false);setChatOpen(false);
     setCurrentId(nextId);
     setAttempt((n) => n + 1);
     showBanner(); poke();
@@ -92,6 +94,7 @@ export default function LivePlayer() {
 
   // ----- Back: close the picker or error first, then leave -----
   useBack(picker, () => setPicker(false));
+  useBack(chatOpen,()=>setChatOpen(false));
   useBack(!!error, () => setError(null));
 
   // ----- keys: channel/media keys always; arrows/OK first reveal hidden controls -----
@@ -215,11 +218,13 @@ export default function LivePlayer() {
             favorite={favorites.includes(currentId)} onToggleFavorite={() => toggleFavorite(currentId)}
           />
           <div className="mt-3 text-xs text-gray-500">Channel Up/Down or {label} to switch · Back to leave</div>
+          <button className="mt-3 rounded-full border border-white/20 bg-black/80 px-4 py-2 text-sm" onClick={()=>setChatOpen(true)}>Open live chat</button>
         </div>
       </div>
 
       {/* Channels / Stations picker: the current stream keeps playing until OK */}
       {picker && <Picker list={list} currentId={currentId} label={label} onPick={tuneTo} onClose={() => setPicker(false)} />}
+      {chatOpen&&<aside className="absolute right-0 inset-y-0 z-20 w-full max-w-md overflow-y-auto bg-black/95 p-3" role="dialog" aria-label="Live chat panel"><button className="rounded-full border border-white/20 px-4 py-2 mb-2" onClick={()=>setChatOpen(false)}>Close chat</button><LiveChat key={currentId} kind="broadcast" identifier={currentId}/></aside>}
 
       {/* Failure */}
       {error && (

@@ -12,6 +12,7 @@ import EncoderPanel from "@/components/studio/EncoderPanel";
 import DestinationsPanel from "@/components/studio/DestinationsPanel";
 import RecordingsPanel from "@/components/studio/RecordingsPanel";
 import TestSetup from "@/components/studio/TestSetup";
+import LiveChat from "@/components/LiveChat";
 
 const card = "rounded-2xl bg-[#121212] border border-white/10 p-5";
 const field = "w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm";
@@ -233,6 +234,7 @@ export default function LiveStudio() {
             </div>
           )}
 
+          {live&&!testing&&session?.content_id&&<LiveChat key={session.content_id} kind="broadcast" identifier={session.content_id}/>}
           {session && events.length > 0 && (
             <div className={card}>
               <h2 className="font-display text-lg mb-2">Activity</h2>

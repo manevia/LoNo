@@ -8,6 +8,7 @@ import CreatorReviews from "@/components/admin/CreatorReviews";
 import EditorialModeration from "@/components/admin/EditorialModeration";
 import DiscoveryCollections from "@/components/admin/DiscoveryCollections";
 import CommunityModeration from "@/components/admin/CommunityModeration";
+import LiveChatModeration from "@/components/admin/LiveChatModeration";
 import { AdminStations } from "@/pages/Stations";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -251,7 +252,7 @@ export default function Admin() {
         <Link to="/" className="mt-3 inline-block text-[#FF3B30]">Back to Home</Link></div>
     </div>
   );
-  const Panel = { overview: Overview, broadcasts: Broadcasts, stations: AdminStations, creators:CreatorReviews, editorial:EditorialModeration, discovery:DiscoveryCollections, community:CommunityModeration, campaigns: Campaigns, reports: Reports, users: Users, courses: Courses, audit: Audit }[tab] || Overview;
+  const Panel = { overview: Overview, broadcasts: Broadcasts, stations: AdminStations, creators:CreatorReviews, editorial:EditorialModeration, discovery:DiscoveryCollections, community:()=> <div className="space-y-8"><CommunityModeration/><LiveChatModeration/></div>, campaigns: Campaigns, reports: Reports, users: Users, courses: Courses, audit: Audit }[tab] || Overview;
 
   return (
     <div data-testid="admin-page" className="max-w-6xl mx-auto px-4 md:px-8 pt-10 pb-32">
