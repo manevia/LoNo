@@ -1,0 +1,49 @@
+# Coolify staging only. Route the web service on port 80.
+services:
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://lono_staging:${SERVICE_PASSWORD_MONGO}@mongo:27017/lono_staging?authSource=admin
+      DB_NAME: lono_staging
+      JWT_SECRET: ${SERVICE_PASSWORD_JWT}
+      SECRET_ENC_KEY: ${SERVICE_PASSWORD_ENCRYPTION}
+      PUBLIC_ORIGIN: ${SERVICE_FQDN_WEB:-http://localhost}
+      CORS_ORIGINS: ${SERVICE_FQDN_WEB:-http://localhost}
+      SEED_DEMO_DATA: "false"
+      PILOT_MODE: "false"
+      STORAGE_BACKEND: local
+      LOCAL_STORAGE_DIR: /app/data/uploads
+      MEDIA_ENABLED: "false"
+    volumes:
+      - staging-app-data:/app/data
+    depends_on:
+      - mongo
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 60s
+
+  mongo:
+    image: mongo:7.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: lono_staging
+      MONGO_INITDB_ROOT_PASSWORD: ${SERVICE_PASSWORD_MONGO}
+    volumes:
+      - staging-mongo-data:/data/db
+
+volumes:
+  staging-app-data:
+  staging-mongo-data:
