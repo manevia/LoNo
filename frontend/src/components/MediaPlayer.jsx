@@ -2,6 +2,8 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { Cast, Gauge, PictureInPicture2, Settings2 } from "lucide-react";
 import { usePrefs } from "@/lib/device";
 
+const LIVE_STALL_MS = 10_000;
+const LIVE_RETRY_LIMIT = 12;
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const isHls = (url) => /\.m3u8($|\?)/i.test(url || "");
 const chip = "inline-flex items-center gap-1.5 text-xs rounded-full px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/10 disabled:opacity-40";
@@ -45,6 +47,23 @@ const MediaPlayer = forwardRef(function MediaPlayer(
     let cancelled = false;
     let retryTimer;
     let usingHls = false;
+    let watchdog;
+    let wantsPlayback = autoPlay;
+    let reconnecting = false;
+    let reconnects = 0;
+    let lastPosition = media.currentTime;
+    let lastProgress = Date.now();
+    const onPlay = () => {
+      if (!wantsPlayback) lastProgress = Date.now();
+      wantsPlayback = true;
+    };
+    const onPause = () => {
+      // Detaching a stalled MediaSource can queue a pause while it is empty.
+      if ((reconnecting && media.readyState < 2) || media.error || media.ended) return;
+      wantsPlayback = false;
+      reconnecting = false;
+      reconnects = 0;
+    };
     const fail = (msg) => { if (!cancelled) onFatalErrorRef.current?.(msg); };
     const onMediaError = () => { if (!usingHls) fail(media.error?.message || "This stream can't be played right now."); };
     media.addEventListener("error", onMediaError);
@@ -65,7 +84,7 @@ const MediaPlayer = forwardRef(function MediaPlayer(
         else fail("HLS playback isn't supported on this device.");
         return;
       }
-      const hls = new Hls({
+      const options = {
         capLevelToPlayerSize: true,          // never fetch more pixels than the screen shows
         startLevel: dataSaver ? 0 : -1,      // data saver starts at the lowest rendition
         maxBufferLength: live ? (dataSaver ? 24 : 20) : (dataSaver ? 15 : 30),
@@ -78,41 +97,82 @@ const MediaPlayer = forwardRef(function MediaPlayer(
           maxLiveSyncPlaybackRate: 1.05,
           backBufferLength: 30,
         } : {}),
-      });
+      };
       usingHls = true;
-      hlsRef.current = hls;
-      onHlsRef.current?.(hls);
-      let manifestRetries = 0;
-      let retries = 0;
-      let lastRecovery = 0;
-      if (autoPlay) hls.on(Hls.Events.MANIFEST_PARSED, () => media.play().catch(() => {}));
-      hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
-        const list = data.levels.map((l, i) => ({ index: i, label: l.height ? `${l.height}p` : `${Math.round(l.bitrate / 1000)} kbps` }));
-        setLevels(list);
-        if (dataSaver && list.length) { hls.autoLevelCapping = 0; }
-      });
-      hls.on(Hls.Events.ERROR, (_, d) => {
-        if (cancelled || !d.fatal) return;
-        const manifest = /manifest/i.test(d.details || "");
-        if (live && d.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          // Refresh the master, including after a failed variant, so we can
-          // recover to the original MediaMTX stream if ABR becomes unavailable.
-          if (retryTimer) return;
-          if (Date.now() - lastRecovery > 30_000) manifestRetries = 0;
-          if (manifestRetries >= 5) { fail("The live stream couldn't reconnect. Retry when your connection returns."); return; }
-          manifestRetries++;
-          lastRecovery = Date.now();
-          retryTimer = setTimeout(() => {
-            retryTimer = undefined;
-            if (!cancelled) hls.loadSource(src);
-          }, Math.min(1000 * manifestRetries, 4000));
+      let manualLevel = -1;
+      const attach = () => {
+        const previous = hlsRef.current;
+        if (previous) {
+          manualLevel = previous.manualLevel;
+          previous.destroy();
         }
-        else if (d.type === Hls.ErrorTypes.NETWORK_ERROR && !manifest && retries++ < 2) hls.startLoad();
-        else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && retries++ < 2) hls.recoverMediaError();
-        else fail(manifest ? "This channel isn't broadcasting right now." : "The stream stopped and couldn't reconnect.");
-      });
-      hls.loadSource(src);
-      hls.attachMedia(media);
+        const hls = new Hls(options);
+        hlsRef.current = hls;
+        onHlsRef.current?.(hls);
+        let manifestRetries = 0;
+        let retries = 0;
+        let lastRecovery = 0;
+        hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+          const list = data.levels.map((l, i) => ({ index: i, label: l.height ? `${l.height}p` : `${Math.round(l.bitrate / 1000)} kbps` }));
+          setLevels(list);
+          if (manualLevel >= 0 && manualLevel < list.length) hls.currentLevel = manualLevel;
+          else if (manualLevel >= 0) { manualLevel = -1; setLevel(-1); }
+          if (dataSaver && manualLevel === -1 && list.length) hls.autoLevelCapping = 0;
+          if (live ? wantsPlayback : autoPlay) media.play().catch(() => {});
+        });
+        hls.on(Hls.Events.ERROR, (_, d) => {
+          if (cancelled || !d.fatal) return;
+          // A fresh MediaSource is needed if ingest restarts its HLS timeline.
+          // The watchdog also covers stalls that never raise a fatal HLS error.
+          if (live && wantsPlayback) return;
+          const manifest = /manifest/i.test(d.details || "");
+          if (live && d.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            // Refresh the master, including after a failed variant, so we can
+            // recover to the original MediaMTX stream if ABR becomes unavailable.
+            if (retryTimer) return;
+            if (Date.now() - lastRecovery > 30_000) manifestRetries = 0;
+            if (manifestRetries >= 5) { fail("The live stream couldn't reconnect. Retry when your connection returns."); return; }
+            manifestRetries++;
+            lastRecovery = Date.now();
+            retryTimer = setTimeout(() => {
+              retryTimer = undefined;
+              if (!cancelled) hls.loadSource(src);
+            }, Math.min(1000 * manifestRetries, 4000));
+          }
+          else if (d.type === Hls.ErrorTypes.NETWORK_ERROR && !manifest && retries++ < 2) hls.startLoad();
+          else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && retries++ < 2) hls.recoverMediaError();
+          else fail(manifest ? "This channel isn't broadcasting right now." : "The stream stopped and couldn't reconnect.");
+        });
+        hls.loadSource(src);
+        hls.attachMedia(media);
+      };
+      if (live) {
+        media.addEventListener("play", onPlay);
+        media.addEventListener("pause", onPause);
+        watchdog = setInterval(() => {
+          if (!wantsPlayback) return;
+          const now = Date.now();
+          const position = media.currentTime;
+          if (!media.paused && !media.seeking && media.readyState >= 2 && Math.abs(position - lastPosition) > 0.05) {
+            lastPosition = position;
+            lastProgress = now;
+            reconnecting = false;
+            reconnects = 0;
+          } else if (now - lastProgress >= LIVE_STALL_MS && reconnects === LIVE_RETRY_LIMIT) {
+            reconnects++;
+            fail("The live stream couldn’t reconnect. Retry when your connection returns.");
+          } else if (now - lastProgress >= LIVE_STALL_MS && reconnects < LIVE_RETRY_LIMIT) {
+            reconnecting = true;
+            reconnects++;
+            lastProgress = now;
+            clearTimeout(retryTimer);
+            retryTimer = undefined;
+            attach();
+            lastPosition = media.currentTime;
+          }
+        }, 2000);
+      }
+      attach();
     }).catch(() => {
       if (cancelled) return;
       hlsRef.current?.destroy(); hlsRef.current = null; onHlsRef.current?.(null);
@@ -123,6 +183,9 @@ const MediaPlayer = forwardRef(function MediaPlayer(
     return () => {
       cancelled = true;
       clearTimeout(retryTimer);
+      clearInterval(watchdog);
+      media.removeEventListener("play", onPlay);
+      media.removeEventListener("pause", onPause);
       media.removeEventListener("error", onMediaError);
       hlsRef.current?.destroy(); hlsRef.current = null; onHlsRef.current?.(null);
       media.removeAttribute("src"); media.load();
