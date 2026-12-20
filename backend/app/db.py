@@ -79,6 +79,9 @@ async def ensure_indexes():
     await db.campaign_claims.create_index([("campaign_id", 1), ("user_id", 1)], unique=True)   # one pass per fan per campaign
     await db.campaign_claims.create_index([("status", 1), ("updated_at", 1)])
     await db.campaign_earnings.create_index([("campaign_id", 1), ("user_id", 1)], unique=True) # earning bonus once
+    await db.distribution_deals.create_index("id", unique=True)
+    await db.distribution_deals.create_index([("updated_at", -1), ("id", 1)])
+    await db.distribution_deals.create_index("stage")
     await db.partners.create_index("id", unique=True)
     await db.settings.create_index("id", unique=True)
     await db.integrations.create_index("id", unique=True)
